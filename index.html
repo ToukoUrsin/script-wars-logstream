@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LogStream 50K — zero-jank virtualized log terminal</title>
 <meta name="description" content="50,000 logs plus 25 new ones per second, never more than 60 rows in the DOM. Filter, search, jump to match. Vanilla JavaScript.">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23121317'/%3E%3Cpath d='M8 11l5 5-5 5' stroke='%2337d67a' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M16 22h8' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='8'%20fill='%23121317'/%3E%3Cpath%20d='M8%2011l5%205-5%205'%20stroke='%2337d67a'%20stroke-width='3'%20fill='none'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%3Cpath%20d='M16%2022h8'%20stroke='%23fff'%20stroke-width='3'%20stroke-linecap='round'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -23,7 +23,7 @@
 <section class="stats" aria-label="Live stats">
   <div class="stat"><span class="k">Total logs</span><span class="v" id="sTotal">0</span></div>
   <div class="stat"><span class="k">Filtered</span><span class="v" id="sFiltered">0</span></div>
-  <div class="stat"><span class="k">Rendered DOM nodes</span><span class="vrow"><span class="v" id="sNodes">0</span><span class="cap" id="sCap" title="document.querySelectorAll('.log-row').length, cap 60">≤ 60</span></span></div>
+  <div class="stat"><span class="k">Rendered rows · .log-row nodes</span><span class="vrow"><span class="v" id="sNodes">0</span><span class="cap" id="sCap" title="document.querySelectorAll('.log-row').length, cap 60">≤ 60</span></span></div>
   <div class="stat"><span class="k">Incoming</span><span class="v" id="sRate">0/s</span></div>
   <div class="stat spark"><span class="k">Errors / 2 s, last 2 min</span><canvas id="spark" width="240" height="40" aria-label="Error rate sparkline" role="img"></canvas></div>
 </section>

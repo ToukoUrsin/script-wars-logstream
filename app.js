@@ -150,7 +150,7 @@ viewport.addEventListener('touchmove', (e) => { if (e.touches[0].clientY > touch
 
 $('jumpBtn').addEventListener('click', () => { pin(); setScroll(maxScroll()); render(); viewport.focus({ preventScroll: true }); });
 function updateJump() {
-  $('jumpBtn').hidden = pinned;
+  $('jumpBtn').hidden = pinned || !filtered.length;
   $('newCount').textContent = unseen ? '(' + unseen.toLocaleString() + ' new)' : '';
 }
 
@@ -177,6 +177,7 @@ document.querySelectorAll('.lvl').forEach((btn) => btn.addEventListener('click',
   levelOn[lv] = !levelOn[lv];
   btn.setAttribute('aria-pressed', String(levelOn[lv]));
   rebuild(true);
+  updateJump();
   updateStats(true);
 }));
 
@@ -208,7 +209,7 @@ function buildMatcher(q, regex) {
   }
   const needle = q.toLowerCase();
   return {
-    test: (log) => log.lc.includes(needle),   // lc = (service + ' ' + message) lower-cased once at ingest
+    test: (log) => log.lcs.includes(needle) || log.lcm.includes(needle),   // service and message lower-cased once at ingest
     hl: (text) => {
       const out = [];
       const hay = text.toLowerCase();
@@ -245,7 +246,14 @@ function checkRegexSafe(src) {
   });
 }
 let searchSeq = 0;
-async function applySearch() {
+let searchPending = null;
+function applySearch() {
+  const p = applySearchNow();
+  searchPending = p;
+  p.finally(() => { if (searchPending === p) searchPending = null; });
+  return p;
+}
+async function applySearchNow() {
   const seq = ++searchSeq;
   if (useRegex && query) {
     let ok = true, valid = true;
@@ -273,6 +281,7 @@ let searchTimer = 0;
 $('q').addEventListener('input', () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => { query = $('q').value.trim(); applySearch(); }, 120);
+  searchPending = searchPending || Promise.resolve();
 });
 $('rxBtn').addEventListener('click', () => {
   useRegex = !useRegex;
@@ -281,7 +290,13 @@ $('rxBtn').addEventListener('click', () => {
 });
 $('searchForm').addEventListener('submit', (e) => e.preventDefault());
 $('q').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') { e.preventDefault(); clearTimeout(searchTimer); if ($('q').value.trim() !== query) { query = $('q').value.trim(); applySearch(); } step(e.shiftKey ? -1 : 1); }
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    clearTimeout(searchTimer);
+    const dir = e.shiftKey ? -1 : 1;
+    if ($('q').value.trim() !== query || searchPending) { query = $('q').value.trim(); applySearch().then(() => step(dir)); }   // wait for the new matches first
+    else step(dir);
+  }
   if (e.key === 'Escape') { $('q').value = ''; query = ''; applySearch(); }
 });
 $('nextBtn').addEventListener('click', () => step(1));
@@ -290,10 +305,15 @@ $('prevBtn').addEventListener('click', () => step(-1));
 function step(dir) {
   if (!matches.length) { updateMatchCount(); return; }
   if (current === -1) {
-    // first jump: the first match below (or above) the top of the current screen
-    const topF = Math.floor(viewport.scrollTop / ROW_H);
-    const i = lowerBound(matches, topF);
-    current = dir > 0 ? (i < matches.length ? i : 0) : (i - 1 >= 0 ? i - 1 : matches.length - 1);
+    if (pinned) {
+      // following the live tail: Next starts at the first match, Previous at the newest one
+      current = dir > 0 ? 0 : matches.length - 1;
+    } else {
+      // scrolled somewhere: the first match at/below (or above) the top of the screen
+      const topF = Math.floor(viewport.scrollTop / ROW_H);
+      const i = lowerBound(matches, topF);
+      current = dir > 0 ? (i < matches.length ? i : 0) : (i - 1 >= 0 ? i - 1 : matches.length - 1);
+    }
   } else {
     current = (current + dir + matches.length) % matches.length;
   }
@@ -319,7 +339,8 @@ function updateMatchCount() {
 // ---------- ingest ----------
 function ingest(batch) {
   for (const log of batch) {
-    log.lc = (log.service + ' ' + log.message).toLowerCase();
+    log.lcs = log.service.toLowerCase();
+    log.lcm = log.message.toLowerCase();
     logs.push(log);
     counts[log.level]++;
     if (levelOn[log.level]) {
@@ -387,8 +408,11 @@ function updateStats() {
   while (rateWindow.length && t - rateWindow[0] > 1000) rateWindow.shift();
   $('sTotal').textContent = fmt(logs.length) + (trimmed ? ' (+' + fmt(trimmed) + ' dropped)' : '');
   $('sFiltered').textContent = fmt(filtered.length);
-  const nodes = document.querySelectorAll('.log-row').length;
-  $('sNodes').textContent = String(nodes);
+  const nodes = document.querySelectorAll('.log-row').length;              // the contract: every .log-row element in the page
+  const shown = document.querySelectorAll('.log-row:not([hidden])').length;
+  $('sNodes').textContent = String(shown);
+  $('sCap').textContent = nodes + ' / 60';
+  $('sCap').title = 'document.querySelectorAll(\'.log-row\').length = ' + nodes + ' (pool, incl. hidden spare rows); cap 60';
   $('sCap').dataset.ok = String(nodes <= MAX_ROWS);
   $('sRate').textContent = (gen.running ? rateWindow.length : 0) + '/s';
   LEVELS.forEach((lv) => { document.querySelector('[data-count="' + lv + '"]').textContent = fmt(counts[lv]); });
@@ -417,7 +441,11 @@ function drawSpark() {
 // ---------- pause / resume ----------
 const gen = createLogGenerator({ seed: 2026, initialCount: 50000, perSecond: 25 });
 $('pauseBtn').addEventListener('click', () => {
-  if (gen.running) { gen.stop(); rateWindow = []; } else gen.start(onLogs);
+  if (gen.running) {
+    gen.stop();
+    rateWindow = [];
+    if (incoming.length) { const batch = incoming; incoming = []; ingest(batch); spacer.style.height = filtered.length * ROW_H + 'px'; dirty = true; }   // show what already arrived, then stop
+  } else gen.start(onLogs);
   const live = gen.running;
   $('pauseBtn').setAttribute('aria-pressed', String(!live));
   $('pauseBtn').classList.toggle('paused', !live);
