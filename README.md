@@ -2,6 +2,10 @@
 
 **Live:** https://toukoursin.github.io/script-wars-logstream/
 
+![Live stream, scroll up (auto-scroll pauses), filter out INFO and DEBUG, search "declined", jump between matches.](docs/demo.gif)
+
+*Live stream, scroll up (auto-scroll pauses), filter out INFO and DEBUG, search "declined", jump between matches. (recorded from the live site.)*
+
 A browser log inspector that loads 50,000 logs, keeps 25 new ones arriving every second, and never has more than 60 `.log-row` elements in the page. Filter by level, search with highlighted hits, and jump straight to the next or previous match.
 
 Script Wars 2026, Task 04 (Moderate, 2 checkpoints). Vanilla HTML, CSS and JavaScript; no virtual-list library, no framework.
