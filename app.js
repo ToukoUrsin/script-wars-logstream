@@ -76,6 +76,7 @@ function getVisibleRange(scrollTop, viewportHeight, rowHeight, totalCount, overs
 
 let viewH = 0;
 function render() {
+  dirty = false;
   const total = filtered.length;
   spacer.style.height = total * ROW_H + 'px';
   viewH = viewport.clientHeight;
@@ -96,7 +97,7 @@ function render() {
       p.t.textContent = fmtTime(log.ts);
       p.l.textContent = log.level;
       row.dataset.level = log.level;
-      p.s.textContent = log.service;
+      setHighlighted(p.s, log.service);
       setHighlighted(p.m, log.message);
       row.title = log.message;
     }
@@ -105,6 +106,7 @@ function render() {
   $('empty').hidden = total > 0 || !logs.length;
 }
 
+let dirty = true;                       // set when data, filters, search or scroll changed
 let renderQueued = false;
 function scheduleRender() {
   if (renderQueued) return;
@@ -206,7 +208,7 @@ function buildMatcher(q, regex) {
   }
   const needle = q.toLowerCase();
   return {
-    test: (log) => log.lc.includes(needle),
+    test: (log) => log.lc.includes(needle),   // lc = (service + ' ' + message) lower-cased once at ingest
     hl: (text) => {
       const out = [];
       const hay = text.toLowerCase();
@@ -222,7 +224,44 @@ function rebuildMatches() {
   if (matcher) for (let f = 0; f < filtered.length; f++) if (matcher(logs[filtered[f]])) matches.push(f);
   updateMatchCount();
 }
-function applySearch() {
+// A regex is tried first in a throw-away Web Worker on every kept log. If it does not finish in 1.5 s
+// (catastrophic backtracking, e.g. (\w+\s?)+$x), the worker is killed and the pattern is refused,
+// so one bad pattern can never freeze the page.
+const WORKER_SRC = 'onmessage = (e) => { const re = new RegExp(e.data.src, "i"); let n = 0; for (const t of e.data.texts) if (re.test(t)) n++; postMessage(n); };';
+let workerUrl = null;
+let regexCheck = null;
+function checkRegexSafe(src) {
+  if (regexCheck) { regexCheck.worker.terminate(); regexCheck.resolve(null); regexCheck = null; }
+  return new Promise((resolve) => {
+    if (!workerUrl) workerUrl = URL.createObjectURL(new Blob([WORKER_SRC], { type: 'text/javascript' }));
+    const worker = new Worker(workerUrl);
+    const texts = new Array(logs.length);
+    for (let i = 0; i < logs.length; i++) texts[i] = logs[i].service + '\n' + logs[i].message;
+    const timer = setTimeout(() => { worker.terminate(); regexCheck = null; resolve(false); }, 1500);
+    worker.onmessage = () => { clearTimeout(timer); worker.terminate(); regexCheck = null; resolve(true); };
+    worker.onerror = () => { clearTimeout(timer); worker.terminate(); regexCheck = null; resolve(false); };
+    regexCheck = { worker, resolve };
+    worker.postMessage({ src, texts });
+  });
+}
+let searchSeq = 0;
+async function applySearch() {
+  const seq = ++searchSeq;
+  if (useRegex && query) {
+    let ok = true, valid = true;
+    try { new RegExp(query, 'i'); } catch { valid = false; }      // syntax errors are reported by buildMatcher below
+    if (valid) ok = await checkRegexSafe(query);
+    if (seq !== searchSeq) return;                                 // a newer search replaced this one
+    if (ok === false) {
+      matcher = null; highlighter = null; queryVersion++;
+      rebuildMatches();
+      $('rxError').textContent = 'This pattern is too slow (it backtracks without end), so it was not applied. Try a simpler one.';
+      $('rxError').hidden = false;
+      render();
+      return;
+    }
+    if (ok === null) return;
+  }
   const built = buildMatcher(query, useRegex);
   matcher = built.test;
   highlighter = built.hl;
@@ -317,15 +356,16 @@ function frame(now) {
     incoming = [];
     ingest(batch);
     spacer.style.height = filtered.length * ROW_H + 'px';
+    dirty = true;
     if (!pinned) updateJump();
     if (matcher) updateMatchCount();
   }
   if (pinned) {
     const target = maxScroll();
     const cur = viewport.scrollTop;
-    if (target - cur > 1) setScroll(target - cur > viewport.clientHeight ? target : cur + Math.max(3, (target - cur) * 0.5));   // glide to the bottom
+    if (target - cur > 1) { setScroll(target - cur > viewport.clientHeight ? target : cur + Math.max(3, (target - cur) * 0.5)); dirty = true; }   // glide to the bottom
   }
-  render();
+  if (dirty) render();
   if (now - lastStats > 250) { updateStats(); lastStats = now; }
   requestAnimationFrame(frame);
 }
@@ -388,6 +428,7 @@ $('pauseBtn').addEventListener('click', () => {
 // ---------- boot ----------
 window.addEventListener('resize', () => { if (pinned) setScroll(maxScroll()); render(); });
 window.addEventListener('pagehide', () => gen.stop());
+window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });   // back/forward cache: restart cleanly
 requestAnimationFrame(() => {
   setTimeout(() => {
     const initial = gen.bootstrap();
