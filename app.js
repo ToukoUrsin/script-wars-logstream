@@ -428,9 +428,9 @@ function updateStats() {
   $('sFiltered').textContent = fmt(filtered.length);
   const nodes = document.querySelectorAll('.log-row').length;              // the contract: every .log-row element in the page
   const shown = document.querySelectorAll('.log-row:not([hidden])').length;
-  $('sNodes').textContent = String(shown);
-  $('sCap').textContent = nodes + ' / 60';
-  $('sCap').title = 'document.querySelectorAll(\'.log-row\').length = ' + nodes + ' (pool, incl. hidden spare rows); cap 60';
+  $('sNodes').textContent = String(nodes);                   // = document.querySelectorAll('.log-row').length
+  $('sCap').textContent = '≤ 60 · ' + shown + ' visible';
+  $('sCap').title = 'Active DOM nodes: every .log-row element in the page (pool rows, including hidden spares). Cap: 60.';
   $('sCap').dataset.ok = String(nodes <= MAX_ROWS);
   $('sRate').textContent = (gen.running ? rateWindow.length : 0) + '/s';
   LEVELS.forEach((lv) => { document.querySelector('[data-count="' + lv + '"]').textContent = fmt(counts[lv]); });

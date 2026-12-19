@@ -24,7 +24,7 @@ The task refers to a "provided starter generator.js"; no such file or link was o
 - [x] 50,000 initial logs (ready in well under a second in headless Chromium) plus 25 new logs per second (measured 25/s), flushed once per animation frame.
 - [x] `document.querySelectorAll('.log-row').length <= 60` at all times: during load, scrolling, filtering, searching, streaming and with a 4× larger viewport (what 25% zoom gives). A Playwright probe sampled it every frame for the whole test run: never above 60.
 - [x] Accurate scrollbar: a spacer is exactly `filtered.length × 22 px` high; the visible slice is moved with one `transform: translateY()`; fixed 22 px rows, so no overlap or drift (checked: the first visible row is always `filtered[floor(scrollTop / 22)]`). Search matches the service and the message separately, so every hit can be highlighted.
-- [x] Stats bar: Total Logs, Filtered count, rendered rows (the rows on screen) with a badge showing the live `document.querySelectorAll('.log-row').length` (all pool rows, including hidden spares) against the cap of 60, incoming rate, plus a **Pause / Resume** stream button.
+- [x] Stats bar: Total Logs, Filtered count, Active DOM nodes (the live `document.querySelectorAll('.log-row').length`, all pool rows including hidden spares, with a ≤ 60 badge and how many are visible), incoming rate, plus a **Pause / Resume** stream button.
 
 **Checkpoint 2 — sticky auto-scroll, filtering & jump-to-match**
 - [x] Pinned to the bottom it glides along with new logs; the moment you scroll up (wheel, keys, scrollbar, touch) auto-scroll stops and **Jump to latest (N new)** appears (hidden when every level is filtered out). Scrolling back down to the bottom, the End key or the button all re-pin.
