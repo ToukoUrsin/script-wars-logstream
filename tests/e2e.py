@@ -98,6 +98,10 @@ with sync_playwright() as p:
         if pg.evaluate("LogStream.pinned"): break
     pg.wait_for_timeout(500)
     res['repin_by_wheel'] = [pg.evaluate("LogStream.pinned"), pg.is_visible('#jumpBtn'), pg.evaluate("(() => { const v = document.getElementById('viewport'); return [Math.round(v.scrollTop), Math.round(v.scrollHeight - v.clientHeight), LogStream.filtered.length * LogStream.ROW_H - v.clientHeight, document.elementFromPoint(innerWidth/2, v.getBoundingClientRect().top + 100).className]; })()")]
+    # End key re-pins while streaming
+    pg.hover('#viewport'); pg.mouse.wheel(0, -3000); pg.wait_for_timeout(400)
+    pg.focus('#viewport'); pg.keyboard.press('End'); pg.wait_for_timeout(800)
+    res['repin_by_end'] = [pg.evaluate("LogStream.pinned"), pg.is_visible('#jumpBtn')]
     # pause/resume
     pg.click('#pauseBtn'); a = pg.evaluate("LogStream.logs.length"); pg.wait_for_timeout(1200); b2 = pg.evaluate("LogStream.logs.length")
     res['paused_no_growth'] = a == b2

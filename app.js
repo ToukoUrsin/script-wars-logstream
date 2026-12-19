@@ -21,6 +21,7 @@ let trimmed = 0;
 let query = '', useRegex = false, matcher = null, highlighter = null, queryVersion = 0;
 let matches = [];                    // indexes into filtered[] whose log matches the search
 let current = -1;                    // index into matches[] of the selected match
+let wrapped = '';                    // set when Next/Previous wrapped around the list
 
 let pinned = true;                   // sticky auto-scroll to the newest log
 let unseen = 0;                      // new filtered logs that arrived while not pinned
@@ -132,17 +133,26 @@ function pin() {
   unseen = 0;
   updateJump();
 }
+let lastUserTop = 0;
 viewport.addEventListener('scroll', () => {
   const st = viewport.scrollTop;
   if (expectedTop >= 0 && Math.abs(st - expectedTop) <= 1) { expectedTop = -1; render(); return; }   // our own auto-scroll
   expectedTop = -1;
-  if (st >= maxScroll() - ROW_H) { if (!pinned) pin(); }   // back within one row of the bottom: stick again (new rows keep moving the bottom)
-  else if (pinned) unpin();                                 // the user scrolled away from the bottom
+  const fromBottom = maxScroll() - st;
+  const goingDown = st > lastUserTop;
+  lastUserTop = st;
+  // Back near the bottom while scrolling down: stick again. New rows keep moving the bottom (about 550 px/s)
+  // while a smooth scroll or the End key is still animating, so "near" is a quarter of the viewport, not 1 px.
+  if (!pinned && goingDown && fromBottom <= Math.max(ROW_H * 3, viewport.clientHeight / 4)) pin();
+  else if (pinned && fromBottom > ROW_H) unpin();           // the user scrolled away from the bottom
   render();
 }, { passive: true });
 // Upward intent pauses auto-scroll immediately, before the scroll even happens.
 viewport.addEventListener('wheel', (e) => { if (e.deltaY < 0) unpin(); }, { passive: true });
-viewport.addEventListener('keydown', (e) => { if (['ArrowUp', 'PageUp', 'Home'].includes(e.key)) unpin(); });
+viewport.addEventListener('keydown', (e) => {
+  if (['ArrowUp', 'PageUp', 'Home'].includes(e.key)) unpin();
+  else if (e.key === 'End') { e.preventDefault(); pin(); setScroll(maxScroll()); render(); }   // End = back to the live tail
+});
 viewport.addEventListener('pointerdown', (e) => { if (e.offsetX > viewport.clientWidth) unpin(); });   // grabbing the scrollbar
 let touchY = 0;
 viewport.addEventListener('touchstart', (e) => { touchY = e.touches[0].clientY; }, { passive: true });
@@ -224,6 +234,7 @@ function buildMatcher(q, regex) {
 function rebuildMatches() {
   matches = [];
   current = -1;
+  wrapped = '';
   if (matcher) for (let f = 0; f < filtered.length; f++) if (matcher(logs[filtered[f]])) matches.push(f);
   updateMatchCount();
 }
@@ -317,7 +328,9 @@ function step(dir) {
       current = dir > 0 ? (i < matches.length ? i : 0) : (i - 1 >= 0 ? i - 1 : matches.length - 1);
     }
   } else {
-    current = (current + dir + matches.length) % matches.length;
+    const next = current + dir;
+    wrapped = next < 0 ? 'from the newest' : next >= matches.length ? 'from the oldest' : '';
+    current = (next + matches.length) % matches.length;
   }
   goToMatch(current);
 }
@@ -334,7 +347,7 @@ function updateMatchCount() {
   const el = $('matchCount');
   if (!query || !matcher) { el.textContent = ''; el.dataset.state = ''; }
   else if (!matches.length) { el.textContent = 'No matches'; el.dataset.state = 'none'; }
-  else { el.textContent = (current >= 0 ? (current + 1).toLocaleString() + ' / ' : '') + matches.length.toLocaleString() + ' match' + (matches.length === 1 ? '' : 'es'); el.dataset.state = 'on'; }
+  else { el.textContent = (current >= 0 ? (current + 1).toLocaleString() + ' / ' : '') + matches.length.toLocaleString() + ' match' + (matches.length === 1 ? '' : 'es') + (wrapped && current >= 0 ? ' · wrapped ' + wrapped : ''); el.dataset.state = 'on'; }
   $('prevBtn').disabled = $('nextBtn').disabled = !matches.length;
 }
 
