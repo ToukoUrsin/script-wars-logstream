@@ -98,6 +98,16 @@ with sync_playwright() as p:
         if pg.evaluate("LogStream.pinned"): break
     pg.wait_for_timeout(500)
     res['repin_by_wheel'] = [pg.evaluate("LogStream.pinned"), pg.is_visible('#jumpBtn'), pg.evaluate("(() => { const v = document.getElementById('viewport'); return [Math.round(v.scrollTop), Math.round(v.scrollHeight - v.clientHeight), LogStream.filtered.length * LogStream.ROW_H - v.clientHeight, document.elementFromPoint(innerWidth/2, v.getBoundingClientRect().top + 100).className]; })()")]
+    # one small wheel notch up from the live tail must pause (and stay paused)
+    pg.click('#jumpBtn') if pg.is_visible('#jumpBtn') else None
+    pg.wait_for_timeout(1200)
+    smalls = []
+    for d in (-100, -120):
+        pg.hover('#viewport'); pg.mouse.wheel(0, d); pg.wait_for_timeout(1200)
+        smalls.append([pg.evaluate("LogStream.pinned"), pg.is_visible('#jumpBtn')])
+        pg.click('#jumpBtn') if pg.is_visible('#jumpBtn') else None
+        pg.wait_for_timeout(1000)
+    res['small_wheel_up_pauses'] = smalls
     # End key re-pins while streaming
     pg.hover('#viewport'); pg.mouse.wheel(0, -3000); pg.wait_for_timeout(400)
     pg.focus('#viewport'); pg.keyboard.press('End'); pg.wait_for_timeout(800)
@@ -123,4 +133,5 @@ with sync_playwright() as p:
     b.close()
 if srv: srv.terminate()
 res['errors'] = errs
+json.dump(res, open(out + '/result.json', 'w'), indent=1)
 print(json.dumps(res, indent=1))

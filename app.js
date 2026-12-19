@@ -117,10 +117,12 @@ function scheduleRender() {
 
 // ---------- scrolling: telling the user's scroll from our own ----------
 let expectedTop = -1;                       // the scrollTop we set ourselves, -1 when none is pending
+let lastUserTop = 0;                        // scrollTop after the last scroll (ours or the user's), to tell up from down
 const maxScroll = () => Math.max(0, filtered.length * ROW_H - viewport.clientHeight);
 function setScroll(top) {
   viewport.scrollTop = top;
   expectedTop = viewport.scrollTop;          // read back: the browser may round or clamp
+  lastUserTop = expectedTop;                 // so the next user scroll is compared with where WE left the view
 }
 function unpin() {
   if (!pinned) return;
@@ -133,7 +135,6 @@ function pin() {
   unseen = 0;
   updateJump();
 }
-let lastUserTop = 0;
 viewport.addEventListener('scroll', () => {
   const st = viewport.scrollTop;
   if (expectedTop >= 0 && Math.abs(st - expectedTop) <= 1) { expectedTop = -1; render(); return; }   // our own auto-scroll
@@ -143,12 +144,14 @@ viewport.addEventListener('scroll', () => {
   lastUserTop = st;
   // Back near the bottom while scrolling down: stick again. New rows keep moving the bottom (about 550 px/s)
   // while a smooth scroll or the End key is still animating, so "near" is a quarter of the viewport, not 1 px.
-  if (!pinned && goingDown && fromBottom <= Math.max(ROW_H * 3, viewport.clientHeight / 4)) pin();
+  if (!pinned && goingDown && !wheelUpAt(performance.now()) && fromBottom <= Math.max(ROW_H * 3, viewport.clientHeight / 4)) pin();
   else if (pinned && fromBottom > ROW_H) unpin();           // the user scrolled away from the bottom
   render();
 }, { passive: true });
 // Upward intent pauses auto-scroll immediately, before the scroll even happens.
-viewport.addEventListener('wheel', (e) => { if (e.deltaY < 0) unpin(); }, { passive: true });
+let lastWheelUp = -1e9;
+const wheelUpAt = (t) => t - lastWheelUp < 400;   // an upward wheel in the last 0.4 s: never re-pin during that gesture
+viewport.addEventListener('wheel', (e) => { if (e.deltaY < 0) { lastWheelUp = performance.now(); unpin(); } }, { passive: true });
 viewport.addEventListener('keydown', (e) => {
   if (['ArrowUp', 'PageUp', 'Home'].includes(e.key)) unpin();
   else if (e.key === 'End') { e.preventDefault(); pin(); setScroll(maxScroll()); render(); }   // End = back to the live tail
