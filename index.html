@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LogStream 50K — zero-jank virtualized log terminal</title>
+<meta name="description" content="50,000 logs plus 25 new ones per second, never more than 60 rows in the DOM. Filter, search, jump to match. Vanilla JavaScript.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23121317'/%3E%3Cpath d='M8 11l5 5-5 5' stroke='%2337d67a' stroke-width='3' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M16 22h8' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M8 11l5 5-5 5"/><path class="u" d="M16 22h8"/></svg>
+    <div>
+      <h1>LogStream <span>50K</span></h1>
+      <p class="tag">50,000 logs + 25 new per second. Never more than 60 rows in the page.</p>
+    </div>
+  </div>
+  <button type="button" class="btn stream" id="pauseBtn" aria-pressed="false"><span class="live-dot" aria-hidden="true"></span><span id="pauseLabel">Live · Pause</span></button>
+</header>
+
+<section class="stats" aria-label="Live stats">
+  <div class="stat"><span class="k">Total logs</span><span class="v" id="sTotal">0</span></div>
+  <div class="stat"><span class="k">Filtered</span><span class="v" id="sFiltered">0</span></div>
+  <div class="stat"><span class="k">Rendered DOM nodes</span><span class="vrow"><span class="v" id="sNodes">0</span><span class="cap" id="sCap" title="document.querySelectorAll('.log-row').length, cap 60">≤ 60</span></span></div>
+  <div class="stat"><span class="k">Incoming</span><span class="v" id="sRate">0/s</span></div>
+  <div class="stat spark"><span class="k">Errors / 2 s, last 2 min</span><canvas id="spark" width="240" height="40" aria-label="Error rate sparkline" role="img"></canvas></div>
+</section>
+
+<section class="controls" aria-label="Filters and search">
+  <div class="levels" role="group" aria-label="Log levels">
+    <button type="button" class="lvl" data-level="INFO" aria-pressed="true">INFO <span class="n" data-count="INFO">0</span></button>
+    <button type="button" class="lvl" data-level="WARN" aria-pressed="true">WARN <span class="n" data-count="WARN">0</span></button>
+    <button type="button" class="lvl" data-level="ERROR" aria-pressed="true">ERROR <span class="n" data-count="ERROR">0</span></button>
+    <button type="button" class="lvl" data-level="DEBUG" aria-pressed="true">DEBUG <span class="n" data-count="DEBUG">0</span></button>
+  </div>
+  <form class="search" id="searchForm" role="search" autocomplete="off">
+    <label class="sr" for="q">Search logs</label>
+    <div class="q-wrap">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="q" type="search" placeholder="Search, e.g. declined or 503" spellcheck="false">
+      <button type="button" class="rx" id="rxBtn" aria-pressed="false" title="Regular expression">.*</button>
+    </div>
+    <span class="count" id="matchCount" aria-live="polite"></span>
+    <button type="button" class="btn small" id="prevBtn" title="Previous match (Shift+Enter)" aria-label="Previous match">↑ Prev</button>
+    <button type="button" class="btn small" id="nextBtn" title="Next match (Enter)" aria-label="Next match">Next ↓</button>
+  </form>
+</section>
+<p class="rx-error" id="rxError" role="alert" hidden></p>
+
+<main class="term-wrap">
+  <div class="term-head" aria-hidden="true"><span>time</span><span>level</span><span>service</span><span>message</span></div>
+  <div class="viewport" id="viewport" tabindex="0" aria-label="Log lines. Scroll up to pause auto-scroll." role="log">
+    <div class="spacer" id="spacer"><div class="rows" id="rows"></div></div>
+  </div>
+  <div class="empty" id="empty" hidden>No logs match these filters.</div>
+  <button type="button" class="jump" id="jumpBtn" hidden>↓ Jump to latest <span id="newCount"></span></button>
+  <div class="loading" id="loading">Loading 50,000 logs…</div>
+</main>
+<footer class="foot">Logs are synthetic, generated in the browser by <code>generator.js</code> (seeded). Vanilla HTML, CSS and JavaScript, no libraries.</footer>
+<script src="app.js" type="module"></script>
+</body>
+</html>

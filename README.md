@@ -1,0 +1,63 @@
+# LogStream 50K (Lite) — zero-jank virtualized log terminal
+
+**Live:** https://toukoursin.github.io/script-wars-logstream/
+
+A browser log inspector that loads 50,000 logs, keeps 25 new ones arriving every second, and never has more than 60 `.log-row` elements in the page. Filter by level, search with highlighted hits, and jump straight to the next or previous match.
+
+Script Wars 2026, Task 04 (Moderate, 2 checkpoints). Vanilla HTML, CSS and JavaScript; no virtual-list library, no framework.
+
+| Live, pinned to the newest log | Scrolled up: auto-scroll paused | Errors only + search, jumped to a match |
+|---|---|---|
+| ![live](docs/live.png) | ![paused](docs/paused.png) | ![search](docs/search.png) |
+
+<img src="docs/mobile.png" alt="phone view" width="260">
+
+## The log stream (`generator.js`)
+The task refers to a "provided starter generator.js"; no generator file was published with the task, so this repo includes its own `generator.js` with that role: `createLogGenerator({ initialCount: 50000, perSecond: 25 })` returns `bootstrap()` (50,000 historical logs, oldest first) and `start(onLogs)` / `stop()` for the live stream. Logs are **synthetic** and seeded: `{ id, ts, level, service, message }` with INFO / WARN / ERROR / DEBUG levels. Some messages contain HTML on purpose (`<img src=x onerror=...>`, `<script>`) to prove the rendering is XSS-safe.
+
+## User stories
+**Checkpoint 1 — virtualized list & hard DOM cap**
+- [x] 50,000 initial logs (loaded in about 0.4 s in headless Chromium) plus 25 new logs per second (measured 25.0/s), flushed once per animation frame.
+- [x] `document.querySelectorAll('.log-row').length <= 60` at all times: during load, scrolling, filtering, searching, streaming and at 25% zoom. A Playwright probe sampled it every frame for the whole test run: max 41.
+- [x] Accurate scrollbar: a spacer is exactly `filtered.length × 22 px` high; the visible slice is moved with one `transform: translateY()`; fixed 22 px rows, so no overlap or drift (checked: the first visible row is always `filtered[floor(scrollTop / 22)]`).
+- [x] Stats bar: Total Logs, Filtered count, Rendered DOM nodes (live `querySelectorAll` count with a ≤ 60 badge), incoming rate, plus a **Pause / Resume** stream button.
+
+**Checkpoint 2 — sticky auto-scroll, filtering & jump-to-match**
+- [x] Pinned to the bottom it glides along with new logs; the moment you scroll up (wheel, keys, scrollbar, touch) auto-scroll stops and **Jump to latest (N new)** appears.
+- [x] Level filters (INFO, WARN, ERROR, DEBUG) apply to history and to incoming logs; each chip shows its count. The view keeps its place when filters change.
+- [x] Live keyword search with a match count and highlighted hits (`<mark>`), case-insensitive, over the service and message.
+- [x] **Next / Previous match** (or Enter / Shift+Enter in the box) scroll the virtual viewport straight to the matching line, centred and outlined, with "k / N matches".
+- [x] Optional: regex search (the `.*` toggle) with a readable error for an invalid pattern, and a canvas error-rate sparkline (errors per 2 s over the last 2 minutes of the stream).
+- [x] Zero console errors; memory stays flat (about 25 MB JS heap with 50,000+ logs). For very long sessions, past 300,000 logs the oldest 25,000 are dropped and the count says so.
+- [x] This README: approach, screenshots, live deploy.
+
+## Virtualization approach
+```
+viewport (overflow: auto, max 50 rows tall)
+└─ spacer   height = filtered.length × 22px        ← gives the real scrollbar
+   └─ rows  transform: translateY(start × 22px)     ← one transform per frame
+      └─ ≤ 60 .log-row elements, created once and reused
+```
+- `logs[]` holds everything; `filtered[]` holds positions in `logs[]` that pass the level filter; `matches[]` holds positions in `filtered[]` that match the search. All three are append-only while streaming.
+- `getVisibleRange` ([app.js](app.js#L70)) turns `scrollTop` into `start / end / offsetY` with 6 rows of overscan.
+- `render` ([app.js](app.js#L78)) runs at most once per frame and only rewrites a row whose log id (or the search) changed.
+- Text goes in with `textContent` and text nodes; search hits are `<mark>` elements created with `createElement` ([app.js](app.js#L55)). There is no `innerHTML` anywhere, so the `<img onerror>` lines render as plain text.
+
+## README questions
+
+### Q1. How are `.log-row` elements updated on scroll? A fixed pool or re-rendering the slice? How is it never above 60, even zoomed out?
+A **fixed pool**. `ensurePool` ([app.js](app.js#L34)) creates row elements once (each with 4 spans) and never more than `MAX_ROWS = 60`: `n = Math.min(n, MAX_ROWS)` is the only way a row is ever created. On scroll, `render` maps pool slot `k` to `filtered[start + k]`, sets its text only if `row._key` (log id + search version) changed, hides slots past the end, and moves the whole block with one `translateY`. No row is ever created or removed while scrolling, so the count cannot grow.
+
+Zooming out makes the viewport taller in CSS pixels, which would need more rows. Two things stop that: `getVisibleRange` caps `visibleCount` at 60, and the viewport has `max-height: calc(var(--row) * 50)` (1,100 px), so 50 visible rows + 1 + 6 overscan above always fit inside 60 and there is never an empty band at the bottom. Checked at 25% zoom: 41 rows, no gap.
+
+### Q2. With 25 logs a second, how does the code tell your scroll-up from its own auto-scroll? And how does Next Match find the exact scrollTop with a level filter on?
+- Every programmatic scroll goes through `setScroll` ([app.js](app.js#L118)), which writes `scrollTop` and stores the value the browser actually applied in `expectedTop`. The `scroll` handler ([app.js](app.js#L133)) treats an event whose `scrollTop` is within 1 px of `expectedTop` as its own and ignores it. Any other scroll is the user's: if it is not at the bottom, `unpin()` stops auto-scroll and shows **Jump to latest**; if the user scrolls back to the bottom, it pins again.
+- Upward intent is also caught **before** the scroll happens: `wheel` with `deltaY < 0`, ArrowUp/PageUp/Home, grabbing the scrollbar or dragging a finger down all call `unpin()` at once ([app.js](app.js#L142)). So even if a new batch arrives in the same frame, the frame loop ([app.js](app.js#L314)) sees `pinned === false` and does not pull you back down.
+- Matches are stored as positions in **`filtered[]`**, not in `logs[]` (`rebuildMatches`, [app.js](app.js#L219)), and both are rebuilt when a level filter changes. Because every row is 22 px, row `fpos` of the filtered list sits at exactly `fpos × 22` px in the spacer, so `goToMatch` ([app.js](app.js#L264)) uses `scrollTop = fpos × 22 − (viewportHeight − 22) / 2` (clamped) to centre it. Hidden levels take no space, so the maths stays exact with any filter. The first Next jumps to the first match at or below the top of the screen (binary search, [app.js](app.js#L251)); after that it steps through `matches[]` and wraps around.
+
+## Limits
+- Logs are synthetic and generated in the browser; there is no server.
+- Rows are one line (fixed height is what makes the maths exact); long messages are cut with an ellipsis and shown in full in the row's tooltip.
+- Search covers service and message, not the timestamp.
+
+Built by Touko Ursin with AI agents (Claude).
