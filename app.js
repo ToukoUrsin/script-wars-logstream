@@ -136,7 +136,7 @@ viewport.addEventListener('scroll', () => {
   const st = viewport.scrollTop;
   if (expectedTop >= 0 && Math.abs(st - expectedTop) <= 1) { expectedTop = -1; render(); return; }   // our own auto-scroll
   expectedTop = -1;
-  if (st >= maxScroll() - 2) { if (!pinned) pin(); }       // the user scrolled back to the bottom: stick again
+  if (st >= maxScroll() - ROW_H) { if (!pinned) pin(); }   // back within one row of the bottom: stick again (new rows keep moving the bottom)
   else if (pinned) unpin();                                 // the user scrolled away from the bottom
   render();
 }, { passive: true });
@@ -155,15 +155,17 @@ function updateJump() {
 }
 
 // ---------- filtering ----------
+let lastAnchorPos = -1;           // the log at the top of the screen before the list went empty
 function rebuild(keepAnchor) {
   // remember which log is at the top of the screen so the view does not jump
   const anchorFpos = Math.floor(viewport.scrollTop / ROW_H);
-  const anchorPos = filtered.length ? filtered[Math.min(anchorFpos, filtered.length - 1)] : 0;
+  const anchorPos = filtered.length ? filtered[Math.min(anchorFpos, filtered.length - 1)] : lastAnchorPos;
+  if (filtered.length) lastAnchorPos = anchorPos;
   filtered = [];
   for (let i = 0; i < logs.length; i++) if (levelOn[logs[i].level]) filtered.push(i);
   rebuildMatches();
   spacer.style.height = filtered.length * ROW_H + 'px';
-  if (pinned || !keepAnchor) setScroll(maxScroll());
+  if (pinned || !keepAnchor || anchorPos < 0) setScroll(maxScroll());
   else setScroll(lowerBound(filtered, anchorPos) * ROW_H);
   render();
 }
@@ -306,8 +308,8 @@ function step(dir) {
   if (!matches.length) { updateMatchCount(); return; }
   if (current === -1) {
     if (pinned) {
-      // following the live tail: Next starts at the first match, Previous at the newest one
-      current = dir > 0 ? 0 : matches.length - 1;
+      // following the live tail: start at the newest match, then Previous walks back in time
+      current = matches.length - 1;
     } else {
       // scrolled somewhere: the first match at/below (or above) the top of the screen
       const topF = Math.floor(viewport.scrollTop / ROW_H);
